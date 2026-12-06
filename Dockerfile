@@ -19,4 +19,5 @@ WORKDIR /app
 COPY --from=builder /app/target/bond-pricing-engine-1.0.0.jar app.jar
 COPY --from=builder /app/data ./data
 
+EXPOSE 8080
 ENTRYPOINT ["java", "-XX:+UseG1GC", "-Xms256m", "-Xmx1g", "-jar", "app.jar"]

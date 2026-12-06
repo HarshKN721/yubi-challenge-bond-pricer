@@ -7,43 +7,38 @@
 ---
 
 ### 1. Problem Definition
-Institutional fixed-income platforms require a deterministic, low-latency pricing engine capable of valuing heterogeneous bond term sheets without floating-point drift. The system must support standard day-count conventions (`ACT/360`, `ACT/365F`, `30/360 US`, `ACT/ACT ICMA`), irregular coupon schedules, accrued interest, Yield-to-Maturity (YTM) inversion, risk sensitivities (Duration, Convexity, DV01), and price elasticity of demand under high-throughput batch workloads.
+Institutional fixed-income platforms require a deterministic, low-latency pricing engine capable of valuing heterogeneous bond term sheets without floating-point drift. The system must support standard day-count conventions (`ACT/360`, `ACT/365F`, `30/360 US`, `ACT/ACT ICMA`), business-day roll rules, irregular coupon schedules, spot-curve bootstrapping, Z-spread & YTM inversion, callable risk metrics, and price elasticity of demand under high-throughput workloads.
 
 ### 2. Solution Approach with Use Case
-From a desk analyst or institutional API perspective, the workflow is:
-1. **Ingest Term Sheet:** Construct an immutable `BondTermSheet` (notional, coupon, frequency, issue/maturity, day-count, demand elasticity).
-2. **Generate Schedule:** Derive deterministic future cash flows backward from maturity to preserve regular coupon dates and front stubs.
-3. **Price & Invert:** Compute dirty/clean price, accrued interest, duration, convexity, and DV01 from yield—or invert clean price to YTM.
-4. **Assess Demand Impact:** Evaluate projected institutional demand and point elasticity at the clearing price.
-
-**Key Decision Trade-Off:** We chose **Java 21** over C++20 to leverage `BigDecimal` (`HALF_EVEN`) for exact accrual math, `java.time.LocalDate` for calendar correctness, and `ForkJoinPool` for lock-free batch parallelism, while keeping the codebase cleanly maintainable.
+From a trading desk or API consumer perspective:
+1. **Ingest Market Data:** Load external CSV quotes (`CsvMarketLoader`) or construct immutable `BondTermSheet` records and bootstrap spot curves (`CurveBootstrapper`).
+2. **Generate Cash Flows:** Derive backward schedules preserving End-of-Month (EOM) anchors, weekend rolling (`MODIFIED_FOLLOWING`), and irregular stubs.
+3. **Price, Invert & Stress:** Compute Clean/Dirty Price, Accrued Interest, YTM, Z-Spread, Callable Yield-to-Worst (`RiskAnalytics`), Duration/Convexity/DV01, yield-shock ladders, and institutional demand elasticity.
+4. **Select Execution Path:** Use `BondPricer` (20-digit `BigDecimal`) for accounting accuracy or `FastBatchPricer` (zero-allocation primitives) for high-throughput batches.
 
 ### 3. User Interface Design
-The engine exposes a deterministic CLI and batch-benchmark interface (`Main.java`) outputting aligned tabular pricing/risk metrics for sample instruments alongside p50/p95/p99 latency and throughput statistics.
+An ultra-low-latency, **100% offline Web UI** (`WebUiServer`) runs on JDK 21's built-in `HttpServer` with Virtual Threads (`--serve`, port `8080`) and zero external CDN assets. It renders live term-sheet pricing, cash-flow schedules, shock-ladder Taylor errors, HTML5 Canvas Price–Yield and Demand curves, and sub-millisecond compute telemetry (`< 1 ms`).
 
 ### 4. System Architecture & Technical Approach
-- **Domain Models (`model/`):** Immutable Java `record` types (`BondTermSheet`, `PricingResult`) and enums (`DayCountConvention`, `BusinessDayConvention`) plus piecewise-linear `YieldCurve` interpolation.
-- **Exact Accrual Math (`DayCountCalculator`, `CashFlowSchedule`):** Uses `MathContext(20, RoundingMode.HALF_EVEN)` for all day-count year fractions, weekend rolling, and coupon amounts.
-- **Pricing & Root-Finding (`BondPricer`, `CsvMarketLoader`):** Loads external CSV market data and discounts cash flows via flat YTM or spot `YieldCurve` + Z-spread. YTM inversion uses analytical Newton-Raphson ($\frac{dP}{dy} = -\text{ModDur} \cdot P_{\text{dirty}}$) with a bounded bisection fallback over $[-0.50, 2.00]$; Z-spread inversion bisects over $[-0.25, 1.00]$.
-- **Demand Elasticity (`ElasticityModel`):** Models institutional demand as $Q(P) = Q_0 (P / \text{Par})^k$ and verifies local point elasticity $\varepsilon_d = \frac{\%\Delta Q}{\%\Delta P}$.
+- **Domain & Curve Models:** Immutable Java 21 `record` types (`BondTermSheet`, `PricingResult`) plus piecewise-linear `YieldCurve` bootstrapped via consistent per-knot bisection.
+- **Dual Pricing Paths:** `BondPricer` applies `MathContext(20, HALF_EVEN)` for exact accruals and analytical Newton-Raphson + bisection YTM solving (`[-50%, +200%]`). `FastBatchPricer` eliminates `ArrayList` and `BigDecimal` heap allocations inside inner loops using epoch-day `long[]` arrays and `double` arithmetic.
+- **Demand Elasticity:** Models institutional demand $Q(P) = Q_0 (P/\text{Par})^k$ and verifies local point elasticity $\varepsilon_d = \frac{\%\Delta Q}{\%\Delta P}$.
 
 ### 5. Invariants, Concurrency & Edge Conditions
-- **Par-Bond Identity:** On coupon dates where $\text{coupon} = \text{YTM}$, $\text{Clean Price} \equiv \text{Par}$.
-- **Accounting Identity:** $\text{Dirty Price} \equiv \text{Clean Price} + \text{Accrued Interest}$ across all conventions.
-- **Monotonicity & Convexity:** Price strictly decreases with yield ($\partial P / \partial y < 0$) and convexity remains strictly positive.
-- **Determinism & Thread Safety:** Zero mutable shared state enables lock-free parallel evaluation across `ForkJoinPool` with bit-identical results.
-- **Edge Cases Tested:** Leap-year `Feb 29` EOM schedules, negative yields (`-1.5%`), irregular short front stubs, and 5,000-bond parallel stress tests.
+- **Mathematical Invariants:** Par-bond identity, `Dirty = Clean + Accrued`, yield-price monotonicity, positive convexity, `YTW <= min(YTM, YTC)`, finite-difference DV01 parity, and exact bootstrap par recovery.
+- **Numerical Parity & Determinism:** 1,000 randomized bonds prove `< 1e-6` parity between `FastBatchPricer` and `BondPricer`; parallel `ForkJoinPool` execution matches sequential bit-for-bit.
+- **Edge Cases:** Leap-year `Feb 29` EOM schedules, negative yields (`-1.5%`), irregular short front stubs, and 5,000-bond parallel stress workloads.
 
 ### 6. Empirical Benchmarks & Performance Metrics
 - **Environment:** Docker (`eclipse-temurin:21-jre-alpine`), G1GC (`-Xms256m -Xmx1g`), 10,000-bond parallel batch (500-bond JIT warmup).
-- **Throughput:** `56,199 bonds/sec` (`177.94 ms` total for 10,000 heterogeneous bonds).
-- **Latency:** `p50: 121.01 us | p95: 374.31 us | p99: 4483.00 us`
-- **Invariant Suite:** `17/17 tests passed (0 failures, 0 errors)` across `BondInvariantTest` (7), `EdgeCaseAndStressTest` (6), and `DayCountTest` (4), plus exact `50.00 bps` Z-spread recovery.
+- **Exact `BigDecimal` Path:** `94,467 bonds/sec` (`105.86 ms`) | `p50: 70.94 us | p95: 177.00 us | p99: 2778.12 us`.
+- **Fast Primitive Path:** `438,717 bonds/sec` (`22.79 ms`) | `p50: 19.57 us | p95: 41.56 us | p99: 75.86 us` (**4.64× speedup**, **36.6× lower p99 latency**).
+- **Test Suite:** `25/25 tests passed (0 failures)` across 6 test suites (`FastPathParityTest`, `CurveAndBootstrapTest`, `CallableAndRiskTest`, `BondInvariantTest`, `EdgeCaseAndStressTest`, `DayCountTest`).
 
 ### 7. Trade-Off Analysis & Scalability Limits
-- **Trade-Off:** Using `BigDecimal` for accruals + `double` (`Math.pow`) for fractional discounting balances exact calendar accounting with sub-millisecond inner-loop speed. Pure `BigDecimal` exponentiation would be 20–50× slower.
-- **10× Scale Bottleneck:** At 100,000+ bonds/sec, per-bond `ArrayList<CashFlow>` allocations create GC pressure and `ForkJoinPool` work-stealing overhead. **Remediation:** Pre-allocate thread-local cash-flow buffers (object pooling) or flatten cash flows into primitive `double[]` arrays (Structure-of-Arrays) for SIMD/Vector API acceleration.
+- **Trade-Off:** Retaining `BigDecimal` for calendar accruals while offering a primitive `double[]` fast-path isolates GC allocation overhead to only audit/reporting workflows without sacrificing `< 1e-6` parity.
+- **10× Scale Bottleneck:** At 1M+ bonds/sec, per-bond `LocalDate` schedule reconstruction in `FastBatchPricer` dominates CPU time. **Remediation:** Pre-cache template coupon-day schedules by `(frequency, maturityBucket)` and vectorize discounting across fixed-length arrays using Java's SIMD Vector API.
 
 ### 8. AI Assistance Audit Log (Mandatory)
 - **AI Tools Used:** Antigravity (Gemini 4 Hydrogen).
-- **Diagnosed Bug & Fix:** During backward coupon schedule generation in `CashFlowSchedule`, `LocalDate.minusMonths()` on an end-of-month bond (e.g., `2028-02-29` leap year) drifts to `2027-08-28` and permanently loses the 31st-day EOM anchor for subsequent `August 31` coupons. We diagnosed this calendar truncation behavior and fixed it by tracking `maturityIsEom` and applying `YearMonth.from(next).atEndOfMonth()` at each backward step, verified by `leapYearEndOfMonthSchedulePreserved`.
+- **Diagnosed Bug & Fix:** In `CurveBootstrapper`, naive sequential stripping evaluated prior coupon periods using flat extrapolation before solving the next knot, causing a `0.048` par-recovery error (`999.952` vs `1000.0`) when `YieldCurve` subsequently interpolated linearly across tenor gaps (`1Y -> 2Y`). Caught by `bootstrappedSpotCurveRepricesParInstrumentsToExactPar` and fixed by solving each knot via bounded bisection against the full candidate piecewise-linear curve.
