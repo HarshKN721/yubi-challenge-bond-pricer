@@ -24,6 +24,8 @@ public final class RiskAnalytics {
             double projectedDemand
     ) {}
 
+    public record CallScheduleEntry(LocalDate callDate, BigDecimal callPrice) {}
+
     public record CallableMetrics(
             double yieldToMaturity,
             double yieldToCall,
@@ -104,6 +106,36 @@ public final class RiskAnalytics {
         double ytc = BondPricer.solveYieldToMaturity(callBond, settlementDate, marketCleanPrice).doubleValue();
         double ytw = Math.min(ytm, ytc);
         return new CallableMetrics(ytm, ytc, ytw, ytc < ytm);
+    }
+
+    /**
+     * Evaluates true Yield-to-Worst across a multi-date call schedule and maturity:
+     * YTW = min(YTM, YTC_1, ..., YTC_n). (Deterministic YTW; not option-adjusted OAS.)
+     */
+    public static CallableMetrics callableScheduleMetrics(
+            BondTermSheet bond,
+            LocalDate settlementDate,
+            BigDecimal marketCleanPrice,
+            List<CallScheduleEntry> schedule
+    ) {
+        double ytm = BondPricer.solveYieldToMaturity(bond, settlementDate, marketCleanPrice).doubleValue();
+        double minYtc = ytm;
+        boolean callActive = false;
+
+        if (schedule != null) {
+            for (CallScheduleEntry entry : schedule) {
+                if (entry.callDate() != null && entry.callDate().isAfter(settlementDate)
+                        && entry.callDate().isBefore(bond.maturityDate())) {
+                    CallableMetrics single = callableMetrics(
+                            bond, settlementDate, marketCleanPrice, entry.callDate(), entry.callPrice());
+                    if (single.yieldToCall() < minYtc) {
+                        minYtc = single.yieldToCall();
+                        callActive = true;
+                    }
+                }
+            }
+        }
+        return new CallableMetrics(ytm, minYtc, Math.min(ytm, minYtc), callActive);
     }
 
     /**

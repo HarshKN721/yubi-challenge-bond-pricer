@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.math.BigDecimal;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -56,7 +57,12 @@ public final class WebUiServer {
     private WebUiServer() {}
 
     public static void start(int port, Path csvPath) throws IOException {
-        HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
+        start(port, csvPath, false);
+    }
+
+    public static void start(int port, Path csvPath, boolean bindAllInterfaces) throws IOException {
+        InetAddress addr = bindAllInterfaces ? InetAddress.getByName("0.0.0.0") : InetAddress.getLoopbackAddress();
+        HttpServer server = HttpServer.create(new InetSocketAddress(addr, port), 0);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
 
         server.createContext("/", ex -> send(ex, 200, "text/html; charset=UTF-8", HTML_BYTES));
@@ -275,7 +281,11 @@ public final class WebUiServer {
 
     private static String readBody(HttpExchange ex) throws IOException {
         try (InputStream is = ex.getRequestBody()) {
-            return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+            byte[] buf = is.readNBytes(16_385);
+            if (buf.length > 16_384) {
+                throw new IllegalArgumentException("Request body exceeds 16 KB limit");
+            }
+            return new String(buf, StandardCharsets.UTF_8);
         }
     }
 

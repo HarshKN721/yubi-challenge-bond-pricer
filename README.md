@@ -42,10 +42,10 @@ docker build -t yubi-bond-pricer . && docker run --rm yubi-bond-pricer
 ```
 
 ### Launch Offline Low-Latency Web UI
-Open `http://localhost:8080` after running:
+Inside Docker (explicitly bind container interfaces for port forwarding) and open `http://localhost:8080`:
 
 ```bash
-docker run --rm -p 8080:8080 yubi-bond-pricer --serve
+docker run --rm -p 8080:8080 yubi-bond-pricer --serve --bind-all
 ```
 
 ### Local Make / Maven Targets

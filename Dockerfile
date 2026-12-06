@@ -16,8 +16,11 @@ RUN mvn clean test package -B
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 COPY --from=builder /app/target/bond-pricing-engine-1.0.0.jar app.jar
 COPY --from=builder /app/data ./data
+RUN chown -R appuser:appgroup /app
+USER appuser
 
 EXPOSE 8080
 ENTRYPOINT ["java", "-XX:+UseG1GC", "-Xms256m", "-Xmx1g", "-jar", "app.jar"]

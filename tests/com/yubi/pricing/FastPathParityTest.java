@@ -55,12 +55,12 @@ class FastPathParityTest {
             PricingResult exact = BondPricer.priceFromYield(bond, settlement, BigDecimal.valueOf(ytm));
             FastResult fast = FastBatchPricer.price(bond, settlement, ytm);
 
-            assertEquals(exact.cleanPrice().doubleValue(), fast.cleanPrice(), 1e-6,
+            assertEquals(exact.cleanPrice().doubleValue(), fast.cleanPrice(), 1e-8,
                     "Clean price parity mismatch on " + bond.bondId() + " (" + bond.dayCount() + ")");
-            assertEquals(exact.dirtyPrice().doubleValue(), fast.dirtyPrice(), 1e-6);
-            assertEquals(exact.accruedInterest().doubleValue(), fast.accruedInterest(), 1e-6);
-            assertEquals(exact.modifiedDuration().doubleValue(), fast.modifiedDuration(), 1e-6);
-            assertEquals(exact.dv01().doubleValue(), fast.dv01(), 1e-6);
+            assertEquals(exact.dirtyPrice().doubleValue(), fast.dirtyPrice(), 1e-8);
+            assertEquals(exact.accruedInterest().doubleValue(), fast.accruedInterest(), 1e-8);
+            assertEquals(exact.modifiedDuration().doubleValue(), fast.modifiedDuration(), 1e-8);
+            assertEquals(exact.dv01().doubleValue(), fast.dv01(), 1e-8);
         }
     }
 

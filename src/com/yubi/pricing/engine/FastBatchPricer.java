@@ -38,7 +38,7 @@ public final class FastBatchPricer {
         if (zeroCoupon) {
             LocalDate adjMat = bdc.adjust(bond.maturityDate());
             double t = yearFraction(settlementDate, adjMat, bond.issueDate(), adjMat, 1, dc);
-            double df = Math.pow(1.0 + ytm, -t);
+            double df = StrictMath.pow(1.0 + ytm, -t);
             double dirty = face * df;
             double modDur = t / (1.0 + ytm);
             return new FastResult(dirty, dirty, 0.0, modDur, modDur * dirty * 0.0001);
@@ -93,7 +93,7 @@ public final class FastBatchPricer {
                     cumulativeYears += periodFrac;
                 }
 
-                double df = Math.pow(1.0 + ytm / m, -m * cumulativeYears);
+                double df = StrictMath.pow(1.0 + ytm / m, -m * cumulativeYears);
                 double pv = cfAmount * df;
                 dirty += pv;
                 weightedTime += cumulativeYears * pv;

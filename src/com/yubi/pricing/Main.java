@@ -34,6 +34,7 @@ public final class Main {
         LocalDate settlement = LocalDate.of(2026, 6, 15);
         Path csvPath = Path.of("data", "sample_market.csv");
         boolean serveUi = false;
+        boolean bindAll = false;
         int port = 8080;
 
         for (int i = 0; i < args.length; i++) {
@@ -41,13 +42,15 @@ public final class Main {
                 csvPath = Path.of(args[++i]);
             } else if ("--serve".equals(args[i])) {
                 serveUi = true;
+            } else if ("--bind-all".equals(args[i])) {
+                bindAll = true;
             } else if ("--port".equals(args[i]) && i + 1 < args.length) {
                 port = Integer.parseInt(args[++i]);
             }
         }
 
         if (serveUi) {
-            WebUiServer.start(port, csvPath);
+            WebUiServer.start(port, csvPath, bindAll);
             Thread.currentThread().join();
             return;
         }
@@ -139,11 +142,33 @@ public final class Main {
         Arrays.sort(exactLat);
         Arrays.sort(fastLat);
 
-        System.out.println("\n=== Parallel Batch Benchmark (" + batchSize + " Bonds, ForkJoinPool) ===");
-        System.out.printf("Exact BigDecimal Path : %.2f ms | %.0f bonds/sec | p50: %.2f us | p95: %.2f us | p99: %.2f us%n",
-                exactNs / 1e6, batchSize / (exactNs / 1e9), exactLat[5000] / 1e3, exactLat[9500] / 1e3, exactLat[9900] / 1e3);
-        System.out.printf("Fast Primitive Path   : %.2f ms | %.0f bonds/sec | p50: %.2f us | p95: %.2f us | p99: %.2f us (%.2fx speedup)%n",
-                fastNs / 1e6, batchSize / (fastNs / 1e9), fastLat[5000] / 1e3, fastLat[9500] / 1e3, fastLat[9900] / 1e3,
+        long exactBytesPerBond = measureBytesPerBond(batch.getFirst(), settlement, yields.getFirst(), yieldDoubles[0], true);
+        long fastBytesPerBond = measureBytesPerBond(batch.getFirst(), settlement, yields.getFirst(), yieldDoubles[0], false);
+
+        System.out.printf("%n=== Parallel Batch Benchmark (%d Randomized Bonds | %d vCPUs | Java %s) ===%n",
+                batchSize, Runtime.getRuntime().availableProcessors(), Runtime.version());
+        System.out.printf("Exact BigDecimal Path : %.2f ms | %.0f bonds/sec | p50: %.2f us | p95: %.2f us | p99: %.2f us | max: %.2f us | ~%d B/bond%n",
+                exactNs / 1e6, batchSize / (exactNs / 1e9), exactLat[5000] / 1e3, exactLat[9500] / 1e3, exactLat[9900] / 1e3, exactLat[batchSize - 1] / 1e3, exactBytesPerBond);
+        System.out.printf("Fast Primitive Path   : %.2f ms | %.0f bonds/sec | p50: %.2f us | p95: %.2f us | p99: %.2f us | max: %.2f us | ~%d B/bond (%.2fx speedup)%n",
+                fastNs / 1e6, batchSize / (fastNs / 1e9), fastLat[5000] / 1e3, fastLat[9500] / 1e3, fastLat[9900] / 1e3, fastLat[batchSize - 1] / 1e3, fastBytesPerBond,
                 (double) exactNs / Math.max(1, fastNs));
+    }
+
+    private static long measureBytesPerBond(
+            BondTermSheet bond, LocalDate settlement, BigDecimal yBd, double yDbl, boolean exact
+    ) {
+        var bean = java.lang.management.ManagementFactory.getThreadMXBean();
+        if (bean instanceof com.sun.management.ThreadMXBean sunBean && sunBean.isThreadAllocatedMemorySupported()) {
+            long tid = Thread.currentThread().threadId();
+            int n = 1000;
+            long b0 = sunBean.getThreadAllocatedBytes(tid);
+            for (int i = 0; i < n; i++) {
+                if (exact) BondPricer.priceFromYield(bond, settlement, yBd);
+                else FastBatchPricer.price(bond, settlement, yDbl);
+            }
+            long b1 = sunBean.getThreadAllocatedBytes(tid);
+            return Math.max(0L, (b1 - b0) / n);
+        }
+        return -1L;
     }
 }

@@ -56,7 +56,7 @@ public final class BondPricer {
             cumulativeYears += dt.doubleValue();
 
             double periods = m * cumulativeYears;
-            double df = Math.pow(1.0 + y / m, -periods);
+            double df = StrictMath.pow(1.0 + y / m, -periods);
             double pv = cf.totalAmount().doubleValue() * df;
 
             dirty += pv;
@@ -70,7 +70,7 @@ public final class BondPricer {
 
         double macDur = (dirty > 0.0) ? (weightedTime / dirty) : 0.0;
         double modDur = macDur / (1.0 + y / m);
-        double conv = (dirty > 0.0) ? (convexitySum / (dirty * Math.pow(1.0 + y / m, 2))) : 0.0;
+        double conv = (dirty > 0.0) ? (convexitySum / (dirty * StrictMath.pow(1.0 + y / m, 2))) : 0.0;
         double dv01 = modDur * dirty * 0.0001;
 
         BigDecimal projectedDemand = ElasticityModel.projectedDemand(bond, cleanBd);
@@ -171,7 +171,7 @@ public final class BondPricer {
                 throw new IllegalArgumentException("Spot + Z-spread implies non-positive compounding factor");
             }
             double periods = m * cumulativeYears;
-            double df = Math.pow(1.0 + spot / m, -periods);
+            double df = StrictMath.pow(1.0 + spot / m, -periods);
             double pv = cf.totalAmount().doubleValue() * df;
 
             dirty += pv;
@@ -187,7 +187,7 @@ public final class BondPricer {
         double y = impliedYtm.doubleValue();
         double macDur = (dirty > 0.0) ? (weightedTime / dirty) : 0.0;
         double modDur = macDur / (1.0 + y / m);
-        double conv = (dirty > 0.0) ? (convexitySum / (dirty * Math.pow(1.0 + y / m, 2))) : 0.0;
+        double conv = (dirty > 0.0) ? (convexitySum / (dirty * StrictMath.pow(1.0 + y / m, 2))) : 0.0;
         double dv01 = modDur * dirty * 0.0001;
 
         BigDecimal projectedDemand = ElasticityModel.projectedDemand(bond, cleanBd);
