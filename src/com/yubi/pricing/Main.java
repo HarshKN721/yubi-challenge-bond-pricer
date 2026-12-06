@@ -1,11 +1,17 @@
 package com.yubi.pricing;
 
 import com.yubi.pricing.engine.BondPricer;
+import com.yubi.pricing.engine.CsvMarketLoader;
+import com.yubi.pricing.engine.CsvMarketLoader.MarketEntry;
 import com.yubi.pricing.model.BondTermSheet;
+import com.yubi.pricing.model.BusinessDayConvention;
 import com.yubi.pricing.model.DayCountConvention;
 import com.yubi.pricing.model.PricingResult;
+import com.yubi.pricing.model.YieldCurve;
 
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -13,43 +19,39 @@ import java.util.List;
 import java.util.stream.IntStream;
 
 /**
- * End-to-end sample evaluation and high-throughput parallel batch benchmark
- * for the Yubi High-Precision Bond Pricing Engine.
+ * End-to-end sample evaluation (from CSV market data + yield curve Z-spread)
+ * and high-throughput parallel batch benchmark for the Yubi Bond Pricing Engine.
  */
 public final class Main {
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         LocalDate settlement = LocalDate.of(2026, 6, 15);
+        Path csvPath = Path.of("data", "sample_market.csv");
+        for (int i = 0; i < args.length - 1; i++) {
+            if ("--csv".equals(args[i])) {
+                csvPath = Path.of(args[i + 1]);
+            }
+        }
 
-        List<BondTermSheet> sampleBonds = List.of(
-                new BondTermSheet("UST-10Y-SEMI", new BigDecimal("1000"), new BigDecimal("0.045"), 2,
-                        LocalDate.of(2024, 5, 15), LocalDate.of(2034, 5, 15), DayCountConvention.ACT_ACT_ICMA,
-                        new BigDecimal("10000"), new BigDecimal("-1.25")),
-                new BondTermSheet("CORP-5Y-30360", new BigDecimal("1000"), new BigDecimal("0.068"), 2,
-                        LocalDate.of(2023, 1, 31), LocalDate.of(2028, 1, 31), DayCountConvention.THIRTY_360_US,
-                        new BigDecimal("5000"), new BigDecimal("-1.80")),
-                new BondTermSheet("ZERO-3Y-ACT365", new BigDecimal("1000"), BigDecimal.ZERO, 0,
-                        LocalDate.of(2025, 1, 1), LocalDate.of(2028, 1, 1), DayCountConvention.ACT_365F,
-                        new BigDecimal("8000"), new BigDecimal("-0.95")),
-                new BondTermSheet("MMKT-1Y-ACT360", new BigDecimal("100000"), new BigDecimal("0.052"), 4,
-                        LocalDate.of(2026, 1, 15), LocalDate.of(2027, 1, 15), DayCountConvention.ACT_360,
-                        new BigDecimal("2000"), new BigDecimal("-2.10"))
-        );
+        List<MarketEntry> entries;
+        if (Files.exists(csvPath)) {
+            entries = CsvMarketLoader.load(csvPath);
+        } else {
+            entries = List.of(
+                    new MarketEntry(new BondTermSheet("UST-10Y-SEMI", new BigDecimal("1000"), new BigDecimal("0.045"), 2,
+                            LocalDate.of(2024, 5, 15), LocalDate.of(2034, 5, 15), DayCountConvention.ACT_ACT_ICMA,
+                            BusinessDayConvention.MODIFIED_FOLLOWING, new BigDecimal("10000"), new BigDecimal("-1.25")),
+                            settlement, new BigDecimal("0.0475"))
+            );
+        }
 
-        List<BigDecimal> sampleYields = List.of(
-                new BigDecimal("0.0475"),
-                new BigDecimal("0.0680"),
-                new BigDecimal("0.0510"),
-                new BigDecimal("0.0500")
-        );
-
-        System.out.println("=== Yubi High-Precision Bond Pricing Engine: Sample Evaluation ===");
+        System.out.println("=== Yubi High-Precision Bond Pricing Engine: Market Evaluation (" + csvPath + ") ===");
         System.out.printf("%-16s | %-12s | %-12s | %-10s | %-8s | %-8s | %-10s%n",
                 "Bond ID", "Clean Price", "Dirty Price", "Accrued", "ModDur", "DV01", "Elasticity");
         System.out.println("-".repeat(92));
 
-        for (int i = 0; i < sampleBonds.size(); i++) {
-            PricingResult res = BondPricer.priceFromYield(sampleBonds.get(i), settlement, sampleYields.get(i));
+        for (MarketEntry entry : entries) {
+            PricingResult res = BondPricer.priceFromYield(entry.bond(), entry.settlementDate(), entry.marketYield());
             System.out.printf("%-16s | %12.4f | %12.4f | %10.4f | %8.4f | %8.4f | %10.4f%n",
                     res.bondId(),
                     res.cleanPrice(),
@@ -59,6 +61,20 @@ public final class Main {
                     res.dv01(),
                     res.priceElasticityOfDemand());
         }
+
+        // Spot-Curve & Z-Spread demonstration on first instrument
+        YieldCurve benchmarkCurve = new YieldCurve(
+                new double[]{0.5, 1.0, 2.0, 5.0, 10.0, 30.0},
+                new double[]{0.0410, 0.0425, 0.0440, 0.0460, 0.0485, 0.0510}
+        );
+        MarketEntry lead = entries.getFirst();
+        PricingResult curveResult = BondPricer.priceFromCurve(lead.bond(), lead.settlementDate(), benchmarkCurve, 0.0050);
+        BigDecimal impliedZ = BondPricer.solveZSpread(lead.bond(), lead.settlementDate(), benchmarkCurve, curveResult.cleanPrice());
+        System.out.printf("%n=== Spot-Curve +50 bps Z-Spread Check (%s) ===%n", lead.bond().bondId());
+        System.out.printf("Curve Clean Price: %.4f | Implied YTM: %.4f%% | Recovered Z-Spread: %.2f bps%n",
+                curveResult.cleanPrice(),
+                curveResult.yieldToMaturity().doubleValue() * 100.0,
+                impliedZ.doubleValue() * 10_000.0);
 
         // High-throughput batch benchmark (10,000 bonds)
         int batchSize = 10_000;

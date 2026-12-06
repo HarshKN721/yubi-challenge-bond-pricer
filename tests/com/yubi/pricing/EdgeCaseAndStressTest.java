@@ -2,12 +2,16 @@ package com.yubi.pricing;
 
 import com.yubi.pricing.engine.BondPricer;
 import com.yubi.pricing.engine.CashFlowSchedule;
+import com.yubi.pricing.engine.CsvMarketLoader;
 import com.yubi.pricing.model.BondTermSheet;
+import com.yubi.pricing.model.BusinessDayConvention;
 import com.yubi.pricing.model.DayCountConvention;
 import com.yubi.pricing.model.PricingResult;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -83,5 +87,35 @@ class EdgeCaseAndStressTest {
         }).count();
 
         assertEquals(5_000, validCount);
+    }
+
+    @Test
+    void businessDayModifiedFollowingRollsWeekendDates() {
+        // 2026-08-15 is a Saturday -> FOLLOWING / MODIFIED_FOLLOWING rolls to Monday 2026-08-17
+        // 2026-10-31 is a Saturday -> MODIFIED_FOLLOWING rolls back to Friday 2026-10-30 to stay in October
+        assertEquals(LocalDate.of(2026, 8, 17), BusinessDayConvention.MODIFIED_FOLLOWING.adjust(LocalDate.of(2026, 8, 15)));
+        assertEquals(LocalDate.of(2026, 10, 30), BusinessDayConvention.MODIFIED_FOLLOWING.adjust(LocalDate.of(2026, 10, 31)));
+
+        BondTermSheet bond = new BondTermSheet(
+                "BIZ-DAY", new BigDecimal("1000"), new BigDecimal("0.05"), 2,
+                LocalDate.of(2024, 8, 15), LocalDate.of(2028, 8, 15),
+                DayCountConvention.ACT_365F, BusinessDayConvention.MODIFIED_FOLLOWING,
+                new BigDecimal("1000"), new BigDecimal("-1.2")
+        );
+        List<CashFlowSchedule.CashFlow> flows = CashFlowSchedule.generate(bond, LocalDate.of(2026, 6, 15));
+        for (CashFlowSchedule.CashFlow cf : flows) {
+            assertEquals(false, BusinessDayConvention.isWeekend(cf.paymentDate()));
+        }
+    }
+
+    @Test
+    void csvMarketDataLoadsAndPricesCleanly() throws IOException {
+        List<CsvMarketLoader.MarketEntry> entries = CsvMarketLoader.load(Path.of("data", "sample_market.csv"));
+        assertTrue(entries.size() >= 6);
+        for (CsvMarketLoader.MarketEntry entry : entries) {
+            PricingResult res = BondPricer.priceFromYield(entry.bond(), entry.settlementDate(), entry.marketYield());
+            assertTrue(res.cleanPrice().compareTo(BigDecimal.ZERO) > 0);
+            assertEquals(res.dirtyPrice().doubleValue(), res.cleanPrice().add(res.accruedInterest()).doubleValue(), 1e-7);
+        }
     }
 }

@@ -4,6 +4,7 @@ import com.yubi.pricing.engine.BondPricer;
 import com.yubi.pricing.model.BondTermSheet;
 import com.yubi.pricing.model.DayCountConvention;
 import com.yubi.pricing.model.PricingResult;
+import com.yubi.pricing.model.YieldCurve;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -117,5 +118,26 @@ class BondInvariantTest {
         for (int i = 0; i < 20; i++) {
             assertEquals(first, BondPricer.priceFromYield(bond, settlement, ytm));
         }
+    }
+
+    @Test
+    void flatSpotCurveMatchesYieldPricerAndZSpreadRoundTrips() {
+        BondTermSheet bond = new BondTermSheet(
+                "CURVE-PARITY", new BigDecimal("1000"), new BigDecimal("0.055"), 2,
+                LocalDate.of(2024, 5, 15), LocalDate.of(2032, 5, 15), DayCountConvention.ACT_ACT_ICMA,
+                new BigDecimal("1000"), new BigDecimal("-1.5")
+        );
+        LocalDate settlement = LocalDate.of(2026, 6, 15);
+
+        YieldCurve flatCurve = new YieldCurve(new double[]{1.0, 5.0, 10.0}, new double[]{0.05, 0.05, 0.05});
+        PricingResult fromYield = BondPricer.priceFromYield(bond, settlement, new BigDecimal("0.05"));
+        PricingResult fromCurve = BondPricer.priceFromCurve(bond, settlement, flatCurve, 0.0);
+
+        assertEquals(fromYield.cleanPrice().doubleValue(), fromCurve.cleanPrice().doubleValue(), 1e-6);
+
+        double trueSpread = 0.0075; // 75 bps
+        PricingResult spreadPrice = BondPricer.priceFromCurve(bond, settlement, flatCurve, trueSpread);
+        BigDecimal recoveredSpread = BondPricer.solveZSpread(bond, settlement, flatCurve, spreadPrice.cleanPrice());
+        assertEquals(trueSpread, recoveredSpread.doubleValue(), 1e-6);
     }
 }

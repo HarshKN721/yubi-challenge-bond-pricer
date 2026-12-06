@@ -6,9 +6,10 @@ WORKDIR /app
 COPY pom.xml .
 RUN mvn dependency:go-offline -B
 
-# Copy source and test suites
+# Copy source, test suites, and sample market data
 COPY src ./src
 COPY tests ./tests
+COPY data ./data
 
 # Compile, run full invariant/unit/stress test suite, and package
 RUN mvn clean test package -B
@@ -16,5 +17,6 @@ RUN mvn clean test package -B
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 COPY --from=builder /app/target/bond-pricing-engine-1.0.0.jar app.jar
+COPY --from=builder /app/data ./data
 
 ENTRYPOINT ["java", "-XX:+UseG1GC", "-Xms256m", "-Xmx1g", "-jar", "app.jar"]

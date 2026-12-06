@@ -14,6 +14,7 @@ import java.util.Objects;
  * @param issueDate    Dated / issue date of the bond
  * @param maturityDate Final redemption date (must be after issueDate)
  * @param dayCount     Day-count convention for accrued interest and discounting
+ * @param businessDay  Business-day roll convention for weekend coupon dates
  * @param baseDemand   Baseline institutional demand (in units) at par for elasticity modeling
  * @param elasticityK  Price elasticity coefficient (typically negative, e.g., -1.5)
  */
@@ -25,6 +26,7 @@ public record BondTermSheet(
         LocalDate issueDate,
         LocalDate maturityDate,
         DayCountConvention dayCount,
+        BusinessDayConvention businessDay,
         BigDecimal baseDemand,
         BigDecimal elasticityK
 ) {
@@ -35,6 +37,7 @@ public record BondTermSheet(
         Objects.requireNonNull(issueDate, "issueDate must not be null");
         Objects.requireNonNull(maturityDate, "maturityDate must not be null");
         Objects.requireNonNull(dayCount, "dayCount must not be null");
+        Objects.requireNonNull(businessDay, "businessDay must not be null");
         Objects.requireNonNull(baseDemand, "baseDemand must not be null");
         Objects.requireNonNull(elasticityK, "elasticityK must not be null");
 
@@ -50,6 +53,24 @@ public record BondTermSheet(
         if (!maturityDate.isAfter(issueDate)) {
             throw new IllegalArgumentException("maturityDate must be strictly after issueDate");
         }
+    }
+
+    /**
+     * Convenience constructor defaulting to {@link BusinessDayConvention#UNADJUSTED}.
+     */
+    public BondTermSheet(
+            String bondId,
+            BigDecimal faceValue,
+            BigDecimal couponRate,
+            int frequency,
+            LocalDate issueDate,
+            LocalDate maturityDate,
+            DayCountConvention dayCount,
+            BigDecimal baseDemand,
+            BigDecimal elasticityK
+    ) {
+        this(bondId, faceValue, couponRate, frequency, issueDate, maturityDate,
+                dayCount, BusinessDayConvention.UNADJUSTED, baseDemand, elasticityK);
     }
 
     public boolean isZeroCoupon() {

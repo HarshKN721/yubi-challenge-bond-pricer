@@ -41,9 +41,10 @@ public final class CashFlowSchedule {
         }
 
         if (bond.isZeroCoupon()) {
+            LocalDate adjustedMaturity = bond.businessDay().adjust(bond.maturityDate());
             return List.of(new CashFlow(
                     bond.issueDate(),
-                    bond.maturityDate(),
+                    adjustedMaturity,
                     BigDecimal.ZERO,
                     bond.faceValue()
             ));
@@ -57,7 +58,7 @@ public final class CashFlowSchedule {
         LocalDate cursor = bond.maturityDate();
         int step = 0;
         while (cursor.isAfter(bond.issueDate())) {
-            couponDates.add(cursor);
+            couponDates.add(bond.businessDay().adjust(cursor));
             step++;
             LocalDate next = bond.maturityDate().minusMonths((long) step * monthsPerPeriod);
             if (maturityIsEom) {

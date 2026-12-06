@@ -1,7 +1,7 @@
 **Submission Header:** Problem 1 – High-Precision Bond Pricing Engine  
 **Candidate Name:** [Your Full Name]  
 **Institution & Roll Identifier:** [VIT | Your Roll Number]  
-**GitHub Repository Link:** [Your Public GitHub URL]  
+**GitHub Repository Link:** https://github.com/HarshKN721/yubi-challenge-bond-pricer  
 **Target Commit Hash:** [Exact 7-to-40 character Git SHA]  
 
 ---
@@ -22,9 +22,9 @@ From a desk analyst or institutional API perspective, the workflow is:
 The engine exposes a deterministic CLI and batch-benchmark interface (`Main.java`) outputting aligned tabular pricing/risk metrics for sample instruments alongside p50/p95/p99 latency and throughput statistics.
 
 ### 4. System Architecture & Technical Approach
-- **Domain Models (`model/`):** Immutable Java `record` types (`BondTermSheet`, `PricingResult`, `DayCountConvention`) eliminate shared mutable state.
-- **Exact Accrual Math (`DayCountCalculator`, `CashFlowSchedule`):** Uses `MathContext(20, RoundingMode.HALF_EVEN)` for all day-count year fractions and coupon amounts.
-- **Pricing & Root-Finding (`BondPricer`):** Discounts cash flows at $(1 + y/m)^{-m \cdot T_k}$. YTM inversion uses analytical Newton-Raphson ($\frac{dP}{dy} = -\text{ModDur} \cdot P_{\text{dirty}}$) with a bounded bisection fallback over $[-0.50, 2.00]$ for guaranteed convergence.
+- **Domain Models (`model/`):** Immutable Java `record` types (`BondTermSheet`, `PricingResult`) and enums (`DayCountConvention`, `BusinessDayConvention`) plus piecewise-linear `YieldCurve` interpolation.
+- **Exact Accrual Math (`DayCountCalculator`, `CashFlowSchedule`):** Uses `MathContext(20, RoundingMode.HALF_EVEN)` for all day-count year fractions, weekend rolling, and coupon amounts.
+- **Pricing & Root-Finding (`BondPricer`, `CsvMarketLoader`):** Loads external CSV market data and discounts cash flows via flat YTM or spot `YieldCurve` + Z-spread. YTM inversion uses analytical Newton-Raphson ($\frac{dP}{dy} = -\text{ModDur} \cdot P_{\text{dirty}}$) with a bounded bisection fallback over $[-0.50, 2.00]$; Z-spread inversion bisects over $[-0.25, 1.00]$.
 - **Demand Elasticity (`ElasticityModel`):** Models institutional demand as $Q(P) = Q_0 (P / \text{Par})^k$ and verifies local point elasticity $\varepsilon_d = \frac{\%\Delta Q}{\%\Delta P}$.
 
 ### 5. Invariants, Concurrency & Edge Conditions
@@ -36,9 +36,9 @@ The engine exposes a deterministic CLI and batch-benchmark interface (`Main.java
 
 ### 6. Empirical Benchmarks & Performance Metrics
 - **Environment:** Docker (`eclipse-temurin:21-jre-alpine`), G1GC (`-Xms256m -Xmx1g`), 10,000-bond parallel batch (500-bond JIT warmup).
-- **Throughput:** `37,223 bonds/sec` (`268.65 ms` total for 10,000 heterogeneous bonds).
-- **Latency:** `p50: 145.60 us | p95: 720.97 us | p99: 7193.79 us`
-- **Invariant Suite:** `14/14 tests passed (0 failures, 0 errors)` across `BondInvariantTest` (6), `EdgeCaseAndStressTest` (4), and `DayCountTest` (4) during container build.
+- **Throughput:** `56,199 bonds/sec` (`177.94 ms` total for 10,000 heterogeneous bonds).
+- **Latency:** `p50: 121.01 us | p95: 374.31 us | p99: 4483.00 us`
+- **Invariant Suite:** `17/17 tests passed (0 failures, 0 errors)` across `BondInvariantTest` (7), `EdgeCaseAndStressTest` (6), and `DayCountTest` (4), plus exact `50.00 bps` Z-spread recovery.
 
 ### 7. Trade-Off Analysis & Scalability Limits
 - **Trade-Off:** Using `BigDecimal` for accruals + `double` (`Math.pow`) for fractional discounting balances exact calendar accounting with sub-millisecond inner-loop speed. Pure `BigDecimal` exponentiation would be 20–50× slower.
